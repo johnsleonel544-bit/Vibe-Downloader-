@@ -9,6 +9,7 @@ data class HealthResponse(
     val version: String? = null,
     @Json(name = "ytdlp_version") val ytdlpVersion: String? = null,
     @Json(name = "ffmpeg_version") val ffmpegVersion: String? = null,
+    @Json(name = "deno_version") val denoVersion: String? = null,
     val engines: List<String> = emptyList(),
 )
 
@@ -18,6 +19,7 @@ data class EnginesResponse(
     @Json(name = "ytdlp_version") val ytdlpVersion: String? = null,
     @Json(name = "ffmpeg_available") val ffmpegAvailable: Boolean = false,
     @Json(name = "ffmpeg_version") val ffmpegVersion: String? = null,
+    @Json(name = "deno_version") val denoVersion: String? = null,
     @Json(name = "audio_formats") val audioFormats: List<String> = emptyList(),
     @Json(name = "video_formats") val videoFormats: List<String> = emptyList(),
     @Json(name = "supported_extractors") val supportedExtractors: List<String> = emptyList(),
@@ -36,6 +38,16 @@ data class SearchRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class PlaylistEntryDto(
+    val id: String,
+    val url: String,
+    val title: String,
+    val creator: String = "",
+    @Json(name = "duration_sec") val durationSec: Long = 0L,
+    @Json(name = "thumbnail_url") val thumbnailUrl: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class FormatDto(
     @Json(name = "format_id") val formatId: String,
     val label: String,
@@ -46,6 +58,10 @@ data class FormatDto(
     val acodec: String? = null,
     @Json(name = "abr_kbps") val abrKbps: Int? = null,
     @Json(name = "filesize_bytes") val filesizeBytes: Long? = null,
+    @Json(name = "is_estimated_size") val isEstimatedSize: Boolean = false,
+    @Json(name = "has_audio") val hasAudio: Boolean = true,
+    @Json(name = "has_video") val hasVideo: Boolean = true,
+    @Json(name = "needs_merge") val needsMerge: Boolean = false,
     val language: String? = null,
     @Json(name = "direct_url") val directUrl: String? = null,
 )
@@ -61,6 +77,8 @@ data class InspectResponse(
     @Json(name = "thumbnail_url") val thumbnailUrl: String? = null,
     val description: String = "",
     @Json(name = "is_playlist") val isPlaylist: Boolean = false,
+    @Json(name = "playlist_title") val playlistTitle: String? = null,
+    val entries: List<PlaylistEntryDto> = emptyList(),
     val formats: List<FormatDto> = emptyList(),
     val subtitles: List<FormatDto> = emptyList(),
 )

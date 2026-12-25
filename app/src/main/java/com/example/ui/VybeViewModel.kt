@@ -4,11 +4,14 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.clipboard.ClipboardMonitor
 import com.example.clipboard.ClipboardSuggestion
 import com.example.core.EngineMode
 import com.example.core.InputClassification
 import com.example.core.InspectedMedia
 import com.example.core.MediaFormatOption
+import com.example.core.MediaPlatform
+import com.example.core.PlaylistEntry
 import com.example.core.SearchResultItem
 import com.example.core.UrlAnalyzer
 import com.example.core.VybeError
@@ -22,7 +25,6 @@ import com.example.data.local.VybeSettings
 import com.example.data.repository.InspectResult
 import com.example.data.repository.SearchOutcome
 import com.example.data.repository.VybeRepository
-import com.example.clipboard.ClipboardMonitor
 import com.example.player.PlaybackUiState
 import com.example.player.VybePlayerController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +32,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class DiscoveryTab(val label: String) {
@@ -53,6 +54,13 @@ sealed interface SearchResultsUiState {
     data class Loading(val query: String, val source: String) : SearchResultsUiState
     data class Success(val query: String, val source: String, val items: List<SearchResultItem>, val note: String) : SearchResultsUiState
     data class Error(val error: VybeError) : SearchResultsUiState
+}
+
+sealed interface FeedUiState {
+    data object Idle : FeedUiState
+    data object Loading : FeedUiState
+    data class Success(val items: List<SearchResultItem>, val shortsOrAlt: List<SearchResultItem> = emptyList()) : FeedUiState
+    data class Error(val error: VybeError) : FeedUiState
 }
 
 class VybeViewModel(
@@ -98,6 +106,12 @@ class VybeViewModel(
     private val _searchResultsState = MutableStateFlow<SearchResultsUiState>(SearchResultsUiState.Idle)
     val searchResultsState: StateFlow<SearchResultsUiState> = _searchResultsState.asStateFlow()
 
+    private val _youtubeFeedState = MutableStateFlow<FeedUiState>(FeedUiState.Idle)
+    val youtubeFeedState: StateFlow<FeedUiState> = _youtubeFeedState.asStateFlow()
+
+    private val _musicFeedState = MutableStateFlow<FeedUiState>(FeedUiState.Idle)
+    val musicFeedState: StateFlow<FeedUiState> = _musicFeedState.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
@@ -106,6 +120,47 @@ class VybeViewModel(
 
     fun selectDiscoveryTab(tab: DiscoveryTab) {
         _selectedDiscoveryTab.value = tab
+        if (tab == DiscoveryTab.YOUTUBE && _youtubeFeedState.value is FeedUiState.Idle) {
+            loadYoutubeFeed()
+        } else if (tab == DiscoveryTab.MUSIC && _musicFeedState.value is FeedUiState.Idle) {
+            loadMusicFeed()
+        }
+    }
+
+    fun loadYoutubeFeed(force: Boolean = false) {
+        if (!force && _youtubeFeedState.value is FeedUiState.Loading) return
+        viewModelScope.launch {
+            _youtubeFeedState.value = FeedUiState.Loading
+            val main = repository.searchSource("trending music video mix", "youtube", recordInHistory = false)
+            val shorts = repository.searchSource("#shorts trending", "youtube", recordInHistory = false)
+            when (main) {
+                is SearchOutcome.Success -> {
+                    val altItems = (shorts as? SearchOutcome.Success)?.items.orEmpty().take(9)
+                    _youtubeFeedState.value = FeedUiState.Success(main.items, altItems)
+                }
+                is SearchOutcome.Failure -> {
+                    _youtubeFeedState.value = FeedUiState.Error(main.error)
+                }
+            }
+        }
+    }
+
+    fun loadMusicFeed(force: Boolean = false) {
+        if (!force && _musicFeedState.value is FeedUiState.Loading) return
+        viewModelScope.launch {
+            _musicFeedState.value = FeedUiState.Loading
+            val main = repository.searchSource("official audio top songs", "music", recordInHistory = false)
+            val mixes = repository.searchSource("music mix playlist 2025", "music", recordInHistory = false)
+            when (main) {
+                is SearchOutcome.Success -> {
+                    val mixItems = (mixes as? SearchOutcome.Success)?.items.orEmpty().take(10)
+                    _musicFeedState.value = FeedUiState.Success(main.items, mixItems)
+                }
+                is SearchOutcome.Failure -> {
+                    _musicFeedState.value = FeedUiState.Error(main.error)
+                }
+            }
+        }
     }
 
     fun updateSearchInput(text: String) {
@@ -121,7 +176,11 @@ class VybeViewModel(
         }
         val classified = UrlAnalyzer.classify(raw)
         when (classified) {
-            is InputClassification.ValidUrl -> inspectUrl(classified.normalizedUrl, onOpenDetails)
+            is InputClassification.ValidUrl -> inspectUrl(
+                url = classified.normalizedUrl,
+                isVerticalHint = false,
+                onOpenDetails = onOpenDetails,
+            )
             is InputClassification.InvalidOrBlockedUrl -> {
                 _inspectState.value = InspectUiState.Error(VybeError.ExtractionFailed(classified.reason))
             }
@@ -129,12 +188,21 @@ class VybeViewModel(
         }
     }
 
-    fun inspectUrl(url: String, onOpenDetails: () -> Unit = {}) {
+    fun inspectUrl(
+        url: String,
+        isVerticalHint: Boolean = false,
+        onOpenDetails: () -> Unit = {},
+    ) {
         viewModelScope.launch {
             _inspectState.value = InspectUiState.Loading(url)
             when (val result = repository.inspectMedia(url)) {
                 is InspectResult.Success -> {
-                    _inspectState.value = InspectUiState.Success(result.media, result.engineNote)
+                    val media = if (isVerticalHint) {
+                        result.media.copy(isVerticalHint = true)
+                    } else {
+                        result.media
+                    }
+                    _inspectState.value = InspectUiState.Success(media, result.engineNote)
                     onOpenDetails()
                 }
                 is InspectResult.Failure -> {
@@ -212,16 +280,46 @@ class VybeViewModel(
 
     fun enqueueDownload(media: InspectedMedia, format: MediaFormatOption, onQueued: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.enqueueDownload(media, format)
-            showMessage("Queued: ${media.title} (${format.label})")
-            onQueued()
+            val id = repository.enqueueDownload(media, format)
+            if (id == null) {
+                showMessage("Already queued or downloaded")
+            } else {
+                showMessage("Queued: ${media.title} (${format.label})")
+                onQueued()
+            }
         }
+    }
+
+    fun enqueuePlaylistAll(
+        entries: List<PlaylistEntry>,
+        platform: MediaPlatform,
+        audioOnly: Boolean = false,
+        onQueued: () -> Unit = {},
+    ) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val (added, skipped) = repository.enqueuePlaylistEntries(entries, platform, audioOnly)
+            when {
+                added == 0 && skipped > 0 -> showMessage("All $skipped items are already queued or downloaded")
+                skipped > 0 -> showMessage("Queued $added items ($skipped duplicates skipped)")
+                else -> showMessage("Queued $added items for download")
+            }
+            if (added > 0) onQueued()
+        }
+    }
+
+    fun enqueueSingleEntry(entry: PlaylistEntry, platform: MediaPlatform, audioOnly: Boolean = false) {
+        enqueuePlaylistAll(listOf(entry), platform, audioOnly)
     }
 
     fun pauseDownload(id: String) = viewModelScope.launch { repository.pauseDownload(id) }
     fun resumeDownload(id: String) = viewModelScope.launch { repository.resumeDownload(id) }
     fun cancelDownload(id: String) = viewModelScope.launch { repository.cancelDownload(id) }
     fun removeDownload(id: String) = viewModelScope.launch { repository.removeDownload(id) }
+    fun clearFinishedDownloads() = viewModelScope.launch {
+        repository.clearFinishedDownloads()
+        showMessage("Cleared finished downloads")
+    }
 
     fun deleteSearchHistory(query: String) = viewModelScope.launch {
         repository.deleteSearchHistoryItem(query)
@@ -304,6 +402,15 @@ class VybeViewModel(
         repository.preferences.setBackendConfig(url, token)
         val diag = repository.refreshBackendDiagnostics()
         showMessage(if (diag.isOnline) "Connected" else diag.error ?: "Saved — unable to connect")
+    }
+    fun setGithubRepoUrl(url: String) = viewModelScope.launch {
+        val clean = url.trim().trimEnd('/')
+        if (clean.isNotEmpty() && !UrlAnalyzer.isValidGitHubRepoUrl(clean)) {
+            showMessage("Enter a valid https://github.com/owner/repo URL")
+            return@launch
+        }
+        repository.preferences.setGithubRepoUrl(clean)
+        showMessage(if (clean.isEmpty()) "GitHub link cleared" else "GitHub link saved")
     }
     fun refreshDiagnostics() = viewModelScope.launch {
         val diag = repository.refreshBackendDiagnostics()

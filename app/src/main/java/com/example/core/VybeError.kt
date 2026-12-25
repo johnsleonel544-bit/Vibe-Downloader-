@@ -105,6 +105,15 @@ enum class MediaCategory {
     OTHER,
 }
 
+data class PlaylistEntry(
+    val id: String,
+    val url: String,
+    val title: String,
+    val creator: String = "",
+    val durationSec: Long = 0L,
+    val thumbnailUrl: String? = null,
+)
+
 data class MediaFormatOption(
     val formatId: String,
     val label: String,
@@ -115,6 +124,10 @@ data class MediaFormatOption(
     val acodec: String? = null,
     val abrKbps: Int? = null,
     val fileSizeBytes: Long? = null,
+    val isEstimatedSize: Boolean = false,
+    val hasAudio: Boolean = true,
+    val hasVideo: Boolean = true,
+    val needsMerge: Boolean = false,
     val language: String? = null,
     val directUrl: String? = null,
 )
@@ -129,10 +142,34 @@ data class InspectedMedia(
     val thumbnailUrl: String?,
     val description: String,
     val isPlaylist: Boolean = false,
+    val playlistTitle: String? = null,
+    val entries: List<PlaylistEntry> = emptyList(),
     val engineUsed: EngineType,
     val formats: List<MediaFormatOption>,
     val subtitles: List<MediaFormatOption> = emptyList(),
-)
+    val isVerticalHint: Boolean = false,
+) {
+    /** Returns true for YouTube Shorts, Reels, TikToks, or portrait-aspect videos. */
+    fun isVerticalVideo(): Boolean {
+        if (isVerticalHint) return true
+        val lowUrl = sourceUrl.lowercase()
+        if (lowUrl.contains("/shorts/") || lowUrl.contains("/reel/") || lowUrl.contains("/reels/")) {
+            return true
+        }
+        if (platform == MediaPlatform.TIKTOK) return true
+        val lowTitle = title.lowercase()
+        if (lowTitle.contains("#shorts") || lowTitle.contains("#short ")) return true
+        val firstVideo = formats.firstOrNull { it.kind == "video" && !it.resolution.isNullOrBlank() }
+        val res = firstVideo?.resolution
+        if (res != null && res.contains('x', ignoreCase = true)) {
+            val parts = res.lowercase().split('x')
+            val w = parts.getOrNull(0)?.toIntOrNull()
+            val h = parts.getOrNull(1)?.toIntOrNull()
+            if (w != null && h != null && w > 0 && h > 0 && w < h) return true
+        }
+        return false
+    }
+}
 
 data class SearchResultItem(
     val id: String,

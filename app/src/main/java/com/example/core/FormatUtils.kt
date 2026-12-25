@@ -12,7 +12,47 @@ object FormatUtils {
             value /= 1024.0
             index++
         }
-        return if (index == 0) "${bytes} B" else String.format(Locale.US, "%.1f %s", value, units[index])
+        return if (index == 0) "${bytes} B"
+        else if (value >= 100.0 && index >= 2) String.format(Locale.US, "%.0f %s", value, units[index])
+        else String.format(Locale.US, "%.1f %s", value, units[index])
+    }
+
+    /** Estimate media file size in bytes from duration and total bitrate (kbps). */
+    fun estimateSizeBytes(durationSec: Long, bitrateKbps: Int): Long? {
+        if (durationSec <= 0L || bitrateKbps <= 0) return null
+        return (durationSec * bitrateKbps.toLong() * 1000L) / 8L
+    }
+
+    /** Estimate video+audio file size based on resolution height when source omits size. */
+    fun estimateVideoSizeBytes(durationSec: Long, height: Int?): Long? {
+        if (durationSec <= 0L || height == null || height <= 0) return null
+        val totalKbps = when {
+            height >= 2160 -> 14_000
+            height >= 1440 -> 8_500
+            height >= 1080 -> 4_500
+            height >= 720 -> 2_200
+            height >= 480 -> 1_100
+            height >= 360 -> 650
+            else -> 380
+        }
+        return estimateSizeBytes(durationSec, totalKbps)
+    }
+
+    /** Format exact vs estimated size clearly (e.g., "245 MB" vs "~12 MB est."). */
+    fun formatSizeBadge(bytes: Long?, isEstimated: Boolean): String {
+        if (bytes == null || bytes <= 0L) return "Size TBD"
+        val formatted = formatBytes(bytes)
+        return if (isEstimated) "~$formatted est." else formatted
+    }
+
+    fun formatCompactCount(count: Long?): String {
+        if (count == null || count <= 0L) return ""
+        return when {
+            count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
+            count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+            count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
+            else -> count.toString()
+        }
     }
 
     fun formatSpeed(bytesPerSecond: Long): String {

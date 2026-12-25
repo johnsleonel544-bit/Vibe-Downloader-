@@ -3,6 +3,7 @@ import json
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -45,6 +46,7 @@ async def health() -> dict[str, Any]:
         "version": settings.api_version,
         "ytdlp_version": ytdlp_engine.get_ytdlp_version(),
         "ffmpeg_version": ytdlp_engine.get_ffmpeg_version(),
+        "deno_version": ytdlp_engine.get_deno_version(),
         "engines": ["yt-dlp", "ffmpeg"] if ffmpeg_engine.is_available() else ["yt-dlp"],
     }
 
@@ -56,6 +58,7 @@ async def engines() -> dict[str, Any]:
         "ytdlp_version": ytdlp_engine.get_ytdlp_version(),
         "ffmpeg_available": ffmpeg_engine.is_available(),
         "ffmpeg_version": ytdlp_engine.get_ffmpeg_version(),
+        "deno_version": ytdlp_engine.get_deno_version(),
         "audio_formats": ffmpeg_engine.SUPPORTED_AUDIO,
         "video_formats": ffmpeg_engine.SUPPORTED_VIDEO,
         "supported_extractors": ["youtube", "tiktok", "instagram", "facebook", "x", "vimeo", "soundcloud", "twitch", "reddit", "bandcamp"],
@@ -101,7 +104,7 @@ async def create_download(req: CreateDownloadRequest) -> dict[str, Any]:
     async def _worker() -> None:
         try:
             job["status"] = "downloading"
-            out_file = await ytdlp_engine.run_download_async(
+            out_file, extracted_title = await ytdlp_engine.run_download_async(
                 job_id=job_id,
                 url=url,
                 format_id=req.format_id,
@@ -109,16 +112,28 @@ async def create_download(req: CreateDownloadRequest) -> dict[str, Any]:
                 extract_audio=req.extract_audio,
                 out_dir=settings.work_dir / "downloads",
                 on_progress=lambda p: job.update(p),
+                audio_bitrate_kbps=req.audio_bitrate_kbps,
+                is_cancelled=lambda: job.get("status") == "cancelled",
+            )
+            if job.get("status") == "cancelled":
+                return
+            size = out_file.stat().st_size
+            if size <= 0:
+                raise RuntimeError("Downloaded file was empty.")
+            display_name = sanitize_filename(
+                f"{extracted_title}{out_file.suffix}" if extracted_title else out_file.name
             )
             job["status"] = "completed"
             job["progress"] = 1.0
-            job["filename"] = sanitize_filename(out_file.name)
-            job["total_bytes"] = out_file.stat().st_size
-            job["downloaded_bytes"] = out_file.stat().st_size
-            job["artifact_url"] = f"/api/v1/artifacts/downloads/{job_id}/{out_file.name}"
+            job["title"] = extracted_title or display_name
+            job["filename"] = display_name
+            job["total_bytes"] = size
+            job["downloaded_bytes"] = size
+            job["artifact_url"] = f"/api/v1/artifacts/downloads/{job_id}/{quote(out_file.name, safe='')}"
         except Exception as exc:
-            job["status"] = "failed"
-            job["error_message"] = str(exc)
+            if job.get("status") != "cancelled":
+                job["status"] = "failed"
+                job["error_message"] = str(exc)
 
     asyncio.create_task(_worker())
     return job
@@ -213,7 +228,7 @@ async def create_conversion(
             job["status"] = "completed"
             job["progress"] = 1.0
             job["output_size_bytes"] = out_path.stat().st_size
-            job["artifact_url"] = f"/api/v1/artifacts/conversions/{job_id}/{out_name}"
+            job["artifact_url"] = f"/api/v1/artifacts/conversions/{job_id}/{quote(out_name, safe='')}"
         except Exception as exc:
             job["status"] = "failed"
             job["error_message"] = str(exc)

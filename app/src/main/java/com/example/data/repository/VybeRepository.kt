@@ -14,11 +14,13 @@ import androidx.work.workDataOf
 import com.example.core.DownloadStatus
 import com.example.core.EngineMode
 import com.example.core.EngineType
+import com.example.core.FormatUtils
 import com.example.core.InputClassification
 import com.example.core.InspectedMedia
 import com.example.core.MediaCategory
 import com.example.core.MediaFormatOption
 import com.example.core.MediaPlatform
+import com.example.core.PlaylistEntry
 import com.example.core.SearchResultItem
 import com.example.core.UrlAnalyzer
 import com.example.core.VybeError
@@ -190,21 +192,46 @@ class VybeRepository(
                             durationSec = resp.durationSec,
                             thumbnailUrl = resp.thumbnailUrl,
                             description = resp.description,
-                            isPlaylist = resp.isPlaylist,
+                            isPlaylist = resp.isPlaylist || resp.entries.isNotEmpty(),
+                            playlistTitle = resp.playlistTitle,
+                            entries = resp.entries.map { entry ->
+                                PlaylistEntry(
+                                    id = entry.id,
+                                    url = entry.url,
+                                    title = entry.title,
+                                    creator = entry.creator,
+                                    durationSec = entry.durationSec,
+                                    thumbnailUrl = entry.thumbnailUrl,
+                                )
+                            },
                             engineUsed = EngineType.CLOUD_YTDLP,
-                            formats = resp.formats.map {
+                            formats = resp.formats.map { dto ->
+                                val rawSize = dto.filesizeBytes?.takeIf { it > 0L }
+                                val parsedHeight = dto.resolution?.substringAfter('x', dto.resolution)?.trimEnd('p')?.toIntOrNull()
+                                    ?: Regex("""(\d{3,4})p""").find(dto.label)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                val fallbackEst = if (rawSize == null && resp.durationSec > 0L) {
+                                    if (dto.kind == "audio") {
+                                        FormatUtils.estimateSizeBytes(resp.durationSec, dto.abrKbps ?: 192)
+                                    } else {
+                                        FormatUtils.estimateVideoSizeBytes(resp.durationSec, parsedHeight)
+                                    }
+                                } else null
                                 MediaFormatOption(
-                                    formatId = it.formatId,
-                                    label = it.label,
-                                    ext = it.ext,
-                                    kind = it.kind,
-                                    resolution = it.resolution,
-                                    vcodec = it.vcodec,
-                                    acodec = it.acodec,
-                                    abrKbps = it.abrKbps,
-                                    fileSizeBytes = it.filesizeBytes,
-                                    language = it.language,
-                                    directUrl = it.directUrl,
+                                    formatId = dto.formatId,
+                                    label = dto.label,
+                                    ext = dto.ext,
+                                    kind = dto.kind,
+                                    resolution = dto.resolution,
+                                    vcodec = dto.vcodec,
+                                    acodec = dto.acodec,
+                                    abrKbps = dto.abrKbps,
+                                    fileSizeBytes = rawSize ?: fallbackEst,
+                                    isEstimatedSize = if (rawSize != null) dto.isEstimatedSize else fallbackEst != null,
+                                    hasAudio = dto.hasAudio,
+                                    hasVideo = dto.hasVideo,
+                                    needsMerge = dto.needsMerge,
+                                    language = dto.language,
+                                    directUrl = dto.directUrl,
                                 )
                             },
                             subtitles = resp.subtitles.map {
@@ -257,10 +284,12 @@ class VybeRepository(
         return VybeError.BackendOffline("Couldn't reach the service. Wait a moment and retry.")
     }
 
-    suspend fun searchSource(query: String, source: String): SearchOutcome {
+    suspend fun searchSource(query: String, source: String, recordInHistory: Boolean = true): SearchOutcome {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return SearchOutcome.Success(emptyList(), "")
-        recordSearch(trimmed, MediaPlatform.SEARCH_QUERY, isUrl = false)
+        if (recordInHistory) {
+            recordSearch(trimmed, MediaPlatform.SEARCH_QUERY, isUrl = false)
+        }
 
         if (!isNetworkAvailable()) {
             return SearchOutcome.Failure(VybeError.NetworkUnavailable())
@@ -300,16 +329,36 @@ class VybeRepository(
         }
     }
 
+    private fun canonicalMediaKey(url: String): String {
+        val (ytVideoId, _) = UrlAnalyzer.extractYouTubeIds(url)
+        return if (!ytVideoId.isNullOrBlank()) "yt:$ytVideoId" else url.trim().trimEnd('/')
+    }
+
+    suspend fun findDuplicateJob(sourceUrl: String, mediaKind: String): DownloadJobEntity? {
+        val key = canonicalMediaKey(sourceUrl)
+        return downloadsFlow.first().firstOrNull { existing ->
+            existing.status in setOf(
+                DownloadStatus.QUEUED.name,
+                DownloadStatus.DOWNLOADING.name,
+                DownloadStatus.COMPLETED.name,
+            ) && existing.mediaKind == mediaKind && canonicalMediaKey(existing.sourceUrl) == key
+        }
+    }
+
     suspend fun enqueueDownload(
         media: InspectedMedia,
         format: MediaFormatOption,
-    ): String {
+    ): String? {
+        val targetUrl = format.directUrl ?: media.sourceUrl
+        if (findDuplicateJob(targetUrl, format.kind) != null) {
+            return null
+        }
         val id = UUID.randomUUID().toString()
-        val ext = format.ext.lowercase(Locale.ROOT).ifBlank { if (format.kind == "audio") "m4a" else "mp4" }
+        val ext = format.ext.lowercase(Locale.ROOT).ifBlank { if (format.kind == "audio") "mp3" else "mp4" }
         val mime = guessMime(ext, format.kind)
         val job = DownloadJobEntity(
             id = id,
-            sourceUrl = format.directUrl ?: media.sourceUrl,
+            sourceUrl = targetUrl,
             title = media.title,
             creator = media.creator,
             thumbnailUrl = media.thumbnailUrl,
@@ -326,6 +375,57 @@ class VybeRepository(
         database.downloadJobDao().upsert(job)
         launchDownload(id)
         return id
+    }
+
+    suspend fun enqueuePlaylistEntries(
+        entries: List<PlaylistEntry>,
+        platform: MediaPlatform,
+        audioOnly: Boolean = false,
+    ): Pair<Int, Int> {
+        var added = 0
+        var skipped = 0
+        val ext = if (audioOnly) "mp3" else "mp4"
+        val kind = if (audioOnly) "audio" else "video"
+        val fmtId = if (audioOnly) "bestaudio_mp3_192" else "best"
+        val fmtLabel = if (audioOnly) "MP3 · 192 kbps" else "MP4 · Best"
+        val mime = guessMime(ext, kind)
+
+        for (entry in entries) {
+            if (findDuplicateJob(entry.url, kind) != null) {
+                skipped++
+                continue
+            }
+            val id = UUID.randomUUID().toString()
+            val estBytes = if (entry.durationSec > 0L) {
+                if (audioOnly) FormatUtils.estimateSizeBytes(entry.durationSec, 192)
+                else FormatUtils.estimateVideoSizeBytes(entry.durationSec, 720)
+            } else null
+            database.downloadJobDao().upsert(
+                DownloadJobEntity(
+                    id = id,
+                    sourceUrl = entry.url,
+                    title = entry.title,
+                    creator = entry.creator,
+                    thumbnailUrl = entry.thumbnailUrl,
+                    platformCode = platform.badgeCode,
+                    engineUsed = EngineType.CLOUD_YTDLP.name,
+                    selectedFormatId = fmtId,
+                    selectedFormatLabel = fmtLabel,
+                    fileExtension = ext,
+                    mimeType = mime,
+                    mediaKind = kind,
+                    totalBytes = estBytes ?: -1L,
+                    status = DownloadStatus.QUEUED.name,
+                ),
+            )
+            launchDownload(id)
+            added++
+        }
+        return added to skipped
+    }
+
+    suspend fun clearFinishedDownloads() {
+        database.downloadJobDao().clearFinished()
     }
 
     fun launchDownload(jobId: String) {
@@ -434,6 +534,9 @@ class VybeRepository(
         settings: VybeSettings,
     ) {
         val service = backendClient.getService() ?: throw IllegalStateException("Cloud backend is offline.")
+        val parsedBitrate = Regex("""(\d{2,3})""").find(
+            current.selectedFormatId.takeIf { it.contains("mp3") } ?: current.selectedFormatLabel.takeIf { current.mediaKind == "audio" }.orEmpty()
+        )?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 64..320 }
         val remoteJob = if (current.remoteJobId.isNullOrBlank()) {
             service.createDownload(
                 CreateDownloadRequest(
@@ -442,6 +545,7 @@ class VybeRepository(
                     ext = current.fileExtension,
                     kind = current.mediaKind,
                     extractAudio = current.mediaKind == "audio",
+                    audioBitrateKbps = if (current.mediaKind == "audio") parsedBitrate else null,
                 ),
             ).also { created ->
                 database.downloadJobDao().upsert(current.copy(remoteJobId = created.id))
@@ -500,6 +604,9 @@ class VybeRepository(
         mimeType: String,
         sha256: String,
     ) {
+        if (!file.exists() || file.length() <= 0L) {
+            throw IllegalStateException("Saved file is missing or empty. Please retry the download.")
+        }
         val contentUri = runCatching {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).toString()
         }.getOrDefault(Uri.fromFile(file).toString())

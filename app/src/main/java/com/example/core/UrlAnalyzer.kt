@@ -211,6 +211,32 @@ object UrlAnalyzer {
         }
     }
 
+    fun extractYouTubeIds(rawUrl: String): Pair<String?, String?> {
+        val uri = try { URI(rawUrl.trim()) } catch (_: Exception) { return null to null }
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.") ?: return null to null
+        if (host != "youtube.com" && host != "youtu.be" && host != "music.youtube.com" && !host.endsWith(".youtube.com")) {
+            return null to null
+        }
+        val queryMap = uri.rawQuery.orEmpty()
+            .split('&')
+            .mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx <= 0) null
+                else part.substring(0, idx).lowercase(Locale.ROOT) to part.substring(idx + 1)
+            }
+            .toMap()
+        val playlistId = queryMap["list"]?.takeIf { it.isNotBlank() }
+        val path = uri.path.orEmpty()
+        val videoId = when {
+            host == "youtu.be" -> path.trim('/').substringBefore('/').takeIf { it.isNotBlank() }
+            path.startsWith("/shorts/") || path.startsWith("/live/") || path.startsWith("/embed/") ->
+                path.split('/').filter { it.isNotBlank() }.getOrNull(1)
+            path.startsWith("/watch") -> queryMap["v"]?.takeIf { it.isNotBlank() }
+            else -> null
+        }
+        return videoId to playlistId
+    }
+
     fun isValidBackendUrl(url: String): Boolean {
         val trimmed = url.trim().trimEnd('/')
         if (trimmed.isEmpty()) return false
@@ -220,5 +246,15 @@ object UrlAnalyzer {
         if (scheme == "https") return true
         // Allow http ONLY for local developer loopback testing
         return scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
+    }
+
+    fun isValidGitHubRepoUrl(url: String): Boolean {
+        val trimmed = url.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return false
+        val uri = try { URI(trimmed) } catch (_: Exception) { return false }
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return false
+        val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        return scheme == "https" && host == "github.com" && segments.size >= 2
     }
 }

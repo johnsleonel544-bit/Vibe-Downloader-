@@ -36,6 +36,7 @@ data class VybeSettings(
     val downloadLocationLabel: String = "Downloads",
     val customDownloadTreeUri: String? = null,
     val language: String = "English",
+    val githubRepoUrl: String = "",
     val lastDismissedClipboardHash: String = "",
 )
 
@@ -65,6 +66,7 @@ class VybePreferences(private val context: Context) {
         val DOWNLOAD_LOCATION_LABEL = stringPreferencesKey("download_location_label")
         val CUSTOM_TREE_URI = stringPreferencesKey("custom_download_tree_uri")
         val LANGUAGE = stringPreferencesKey("language")
+        val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
         val LAST_DISMISSED_CLIPBOARD = stringPreferencesKey("last_dismissed_clipboard_hash")
     }
 
@@ -97,6 +99,7 @@ class VybePreferences(private val context: Context) {
             downloadLocationLabel = prefs[Keys.DOWNLOAD_LOCATION_LABEL] ?: "Downloads",
             customDownloadTreeUri = prefs[Keys.CUSTOM_TREE_URI],
             language = prefs[Keys.LANGUAGE] ?: "English",
+            githubRepoUrl = prefs[Keys.GITHUB_REPO_URL].orEmpty().trim(),
             lastDismissedClipboardHash = prefs[Keys.LAST_DISMISSED_CLIPBOARD] ?: "",
         )
     }
@@ -123,6 +126,9 @@ class VybePreferences(private val context: Context) {
     suspend fun setCustomDownloadLocation(label: String, treeUri: String?) = edit {
         it[Keys.DOWNLOAD_LOCATION_LABEL] = label
         if (treeUri != null) it[Keys.CUSTOM_TREE_URI] = treeUri else it.remove(Keys.CUSTOM_TREE_URI)
+    }
+    suspend fun setGithubRepoUrl(url: String) = edit {
+        it[Keys.GITHUB_REPO_URL] = url.trim().trimEnd('/')
     }
     suspend fun setLastDismissedClipboardHash(hash: String) = edit { it[Keys.LAST_DISMISSED_CLIPBOARD] = hash }
 

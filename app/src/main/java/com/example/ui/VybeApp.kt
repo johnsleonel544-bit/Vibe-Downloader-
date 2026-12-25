@@ -49,8 +49,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +134,8 @@ fun VybeApp(
     val classification by viewModel.inputClassification.collectAsStateWithLifecycle()
     val inspectState by viewModel.inspectState.collectAsStateWithLifecycle()
     val searchResultsState by viewModel.searchResultsState.collectAsStateWithLifecycle()
+    val youtubeFeedState by viewModel.youtubeFeedState.collectAsStateWithLifecycle()
+    val musicFeedState by viewModel.musicFeedState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -214,12 +218,23 @@ fun VybeApp(
         }
     }
 
+    val openExternalUrl: (String) -> Unit = { url ->
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }.onFailure {
+            viewModel.showMessage("Could not open link")
+        }
+    }
+
+    var hideBottomBarForMoreFormats by remember { mutableStateOf(false) }
+
     val showChrome = currentRoute in setOf(
         VybeRoutes.ROUTE_SEARCH,
         VybeRoutes.ROUTE_DOWNLOADS,
         VybeRoutes.ROUTE_PLAY,
         VybeRoutes.ROUTE_SETTINGS,
-    )
+    ) || (currentRoute == VybeRoutes.ROUTE_DETAILS && !hideBottomBarForMoreFormats)
 
     Scaffold(
         modifier = Modifier
@@ -274,9 +289,12 @@ fun VybeApp(
                     classification = classification,
                     inspectState = inspectState,
                     searchResultsState = searchResultsState,
+                    youtubeFeedState = youtubeFeedState,
+                    musicFeedState = musicFeedState,
                     history = searchHistory,
                     diagnostics = diagnostics,
                     clipboardSuggestion = clipboardSuggestion,
+                    githubRepoUrl = settings.githubRepoUrl,
                     onSelectTab = viewModel::selectDiscoveryTab,
                     onInputChange = viewModel::updateSearchInput,
                     onSubmit = { override, source ->
@@ -289,13 +307,31 @@ fun VybeApp(
                     onDismissInspectError = viewModel::clearInspectState,
                     onDeleteHistory = viewModel::deleteSearchHistory,
                     onClearHistory = viewModel::clearSearchHistory,
+                    onRefreshYoutubeFeed = { viewModel.loadYoutubeFeed(force = true) },
+                    onRefreshMusicFeed = { viewModel.loadMusicFeed(force = true) },
                     onOpenSettings = { navigateBottom(VybeRoutes.ROUTE_SETTINGS) },
                     onOpenConverter = { navController.navigate(VybeRoutes.ROUTE_CONVERTER) },
+                    onOpenGitHub = openExternalUrl,
                     onImportSubtitle = { uri -> viewModel.importLocalMedia(uri) },
-                    onResultClick = { item ->
-                        viewModel.inspectUrl(item.url) {
+                    onResultClick = { item, isShort ->
+                        viewModel.inspectUrl(item.url, isVerticalHint = isShort) {
                             navController.navigate(VybeRoutes.ROUTE_DETAILS)
                         }
+                    },
+                    onQuickDownloadResult = { item, audioOnly ->
+                        requestNotificationsIfNeeded()
+                        viewModel.enqueueSingleEntry(
+                            entry = com.example.core.PlaylistEntry(
+                                id = item.id,
+                                url = item.url,
+                                title = item.title,
+                                creator = item.creator,
+                                durationSec = item.durationSec,
+                                thumbnailUrl = item.thumbnailUrl,
+                            ),
+                            platform = item.platform,
+                            audioOnly = audioOnly,
+                        )
                     },
                 )
             }
@@ -305,7 +341,7 @@ fun VybeApp(
                 if (success != null) {
                     MediaDetailsScreen(
                         media = success.media,
-                        engineNote = success.engineNote,
+                        existingJobs = downloads,
                         onBack = { navController.popBackStack() },
                         onStartDownload = { fmt ->
                             requestNotificationsIfNeeded()
@@ -313,7 +349,21 @@ fun VybeApp(
                                 navigateBottom(VybeRoutes.ROUTE_DOWNLOADS)
                             }
                         },
+                        onDownloadAllPlaylist = { entries, audioOnly ->
+                            requestNotificationsIfNeeded()
+                            viewModel.enqueuePlaylistAll(entries, success.media.platform, audioOnly) {
+                                navigateBottom(VybeRoutes.ROUTE_DOWNLOADS)
+                            }
+                        },
+                        onDownloadSingleEntry = { entry, audioOnly ->
+                            requestNotificationsIfNeeded()
+                            viewModel.enqueueSingleEntry(entry, success.media.platform, audioOnly)
+                        },
+                        onOpenEntryDetails = { entry ->
+                            viewModel.inspectUrl(entry.url)
+                        },
                         onOpenConverter = { navController.navigate(VybeRoutes.ROUTE_CONVERTER) },
+                        onMoreFormatsOpenChange = { hideBottomBarForMoreFormats = it },
                     )
                 } else {
                     LaunchedEffect(Unit) { navController.popBackStack() }
@@ -330,6 +380,7 @@ fun VybeApp(
                     },
                     onCancel = viewModel::cancelDownload,
                     onRemove = viewModel::removeDownload,
+                    onClearFinished = viewModel::clearFinishedDownloads,
                     onOpenFile = { job ->
                         val matched = library.firstOrNull { it.filePath == job.outputPath }
                         if (matched != null) {
@@ -398,6 +449,7 @@ fun VybeApp(
                     onToggleShuffle = viewModel.playerController::toggleShuffle,
                     onCycleRepeat = viewModel.playerController::cycleRepeatMode,
                     onSetSpeed = viewModel.playerController::setSpeed,
+                    onSelectQueueItem = { item -> viewModel.playMedia(item, playbackState.queue) },
                 )
             }
 
@@ -414,6 +466,7 @@ fun VybeApp(
                     onUpdatePin = viewModel::updateConfigPin,
                     onEngineModeChange = viewModel::setEngineMode,
                     onSaveBackend = viewModel::saveBackendConfig,
+                    onSaveGithubUrl = viewModel::setGithubRepoUrl,
                     onRefreshDiagnostics = viewModel::refreshDiagnostics,
                     onWifiOnlyChange = viewModel::setWifiOnly,
                     onNotificationsChange = viewModel::setDownloadNotifications,
@@ -424,6 +477,8 @@ fun VybeApp(
                     onClipboardDedupChange = viewModel::setClipboardDedup,
                     onPlaybackSpeedChange = viewModel::setDefaultPlaybackSpeed,
                     onClearCache = viewModel::clearCache,
+                    onOpenConverter = { navController.navigate(VybeRoutes.ROUTE_CONVERTER) },
+                    onOpenUrl = openExternalUrl,
                 )
             }
         }
