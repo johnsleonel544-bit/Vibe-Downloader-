@@ -1,0 +1,6 @@
+{
+  "name": "VYBE Downloader",
+  "description": "Universal media downloader, audio extractor, converter, and local media player with hybrid local and cloud processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="vybe_downloads" path="Downloads/" />
+    <external-files-path name="vybe_converted" path="Converted/" />
+    <external-files-path name="vybe_subtitles" path="Subtitles/" />
+    <files-path name="vybe_internal" path="." />
+    <cache-path name="vybe_cache" path="." />
+</paths>

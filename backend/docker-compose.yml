@@ -1,0 +1,21 @@
+services:
+  vybe-backend:
+    build: .
+    container_name: vybe-cloud-engine
+    environment:
+      - PORT=8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - vybe_artifacts:/tmp/vybe_artifacts
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  vybe_artifacts:

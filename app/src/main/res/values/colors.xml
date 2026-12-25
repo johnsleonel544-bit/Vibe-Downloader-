@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vybe_bg_primary">#111111</color>
+    <color name="vybe_bg_secondary">#191919</color>
+    <color name="vybe_surface">#222222</color>
+    <color name="vybe_accent">#FFD21F</color>
+    <color name="vybe_text_primary">#FFFFFF</color>
+    <color name="vybe_text_secondary">#A5A5A5</color>
+    <color name="vybe_border">#343434</color>
+    <color name="ic_launcher_bg">#151714</color>
+</resources>

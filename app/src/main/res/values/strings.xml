@@ -1,0 +1,69 @@
+<resources>
+    <string name="app_name">VYBE Downloader</string>
+    <string name="brand_wordmark">VYBE</string>
+    <string name="brand_subtitle">DOWNLOADER</string>
+
+    <!-- Top Discovery Tabs -->
+    <string name="tab_search">Search</string>
+    <string name="tab_youtube">YouTube</string>
+    <string name="tab_music">Music</string>
+    <string name="tab_more">More</string>
+    <string name="tab_sub">Sub</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_search">Search</string>
+    <string name="nav_download">Download</string>
+    <string name="nav_play">Play</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Landing & Search -->
+    <string name="search_placeholder">Paste URL or search media…</string>
+    <string name="search_hint_url">Direct media link detected</string>
+    <string name="search_hint_platform">Supported source detected</string>
+    <string name="search_hint_query">Search query</string>
+    <string name="action_paste">Paste</string>
+    <string name="action_search">Search</string>
+    <string name="action_inspect">Inspect</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_open">Open</string>
+    <string name="action_share">Share</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_download">Download</string>
+    <string name="action_convert">Convert</string>
+    <string name="action_play">Play</string>
+
+    <string name="recent_searches_title">Recent Searches</string>
+    <string name="supported_sources_title">Supported Sources</string>
+    <string name="clipboard_detected_title">Media Link Detected</string>
+    <string name="clipboard_detected_subtitle">Found a supported URL in your clipboard</string>
+
+    <!-- Engine Labels -->
+    <string name="engine_auto">Automatic</string>
+    <string name="engine_local">Local Engine</string>
+    <string name="engine_cloud">Cloud Engine</string>
+    <string name="engine_prefer_local">Prefer Local</string>
+    <string name="engine_prefer_cloud">Prefer Cloud</string>
+
+    <!-- Notification Channels -->
+    <string name="channel_downloads_name">Downloads</string>
+    <string name="channel_downloads_desc">Active media downloads and conversions</string>
+    <string name="channel_playback_name">Media Playback</string>
+    <string name="channel_playback_desc">Audio and video playback controls</string>
+
+    <!-- Converter -->
+    <string name="converter_title">Converter Studio</string>
+    <string name="converter_pick_file">Pick Local Media</string>
+
+    <!-- Player & Library -->
+    <string name="library_title">Media Library</string>
+    <string name="now_playing_title">Now Playing</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="app_version_label">Version 1.0.0</string>
+</resources>
