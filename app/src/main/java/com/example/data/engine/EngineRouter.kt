@@ -30,43 +30,24 @@ class EngineRouter(
         if (classification.isDirectMedia) {
             return when (mode) {
                 EngineMode.PREFER_CLOUD -> if (cloudReady) {
-                    RoutingDecision.Selected(
-                        EngineType.CLOUD_YTDLP,
-                        "Cloud mode selected — inspecting via FastAPI backend.",
-                    )
+                    RoutingDecision.Selected(EngineType.CLOUD_YTDLP, "")
                 } else {
-                    RoutingDecision.Selected(
-                        EngineType.LOCAL_DIRECT,
-                        "Cloud backend offline — fell back to Local HTTP engine for direct media link.",
-                    )
+                    RoutingDecision.Selected(EngineType.LOCAL_DIRECT, "")
                 }
                 EngineMode.AUTOMATIC, EngineMode.PREFER_LOCAL -> RoutingDecision.Selected(
                     EngineType.LOCAL_DIRECT,
-                    "Direct media link detected — using Local HTTP engine directly on device.",
+                    "",
                 )
             }
         }
 
-        // Platform / yt-dlp extraction requires the Cloud Engine (desktop yt-dlp is not bundled on Android)
         return when {
-            cloudReady -> RoutingDecision.Selected(
-                EngineType.CLOUD_YTDLP,
-                "Routing ${classification.platform.displayName} link to Cloud yt-dlp engine.",
-            )
-            mode == EngineMode.PREFER_LOCAL -> RoutingDecision.Blocked(
-                VybeError.BackendOffline(
-                    "${classification.platform.displayName} extraction requires the Cloud yt-dlp engine (desktop yt-dlp is not embedded locally).",
-                ),
-            )
+            cloudReady -> RoutingDecision.Selected(EngineType.CLOUD_YTDLP, "")
             !backendClient.isConfiguredAndValid() -> RoutingDecision.Blocked(
-                VybeError.BackendOffline(
-                    "Connect a VYBE Cloud FastAPI server to inspect ${classification.platform.displayName} URLs and playlists.",
-                ),
+                VybeError.BackendOffline("Service is unavailable right now. Please try again later."),
             )
             else -> RoutingDecision.Blocked(
-                VybeError.BackendOffline(
-                    "Your configured backend (${backendClient.diagnostics.value.baseUrl}) is currently unreachable.",
-                ),
+                VybeError.BackendOffline("Service is waking up or unreachable. Please try again in a few seconds."),
             )
         }
     }
@@ -80,38 +61,23 @@ class EngineRouter(
 
         return when (mode) {
             EngineMode.PREFER_LOCAL -> if (localSupports) {
-                RoutingDecision.Selected(
-                    EngineType.LOCAL_MEDIA_CODEC,
-                    "Processing locally via Android MediaCodec / MediaMuxer.",
-                )
+                RoutingDecision.Selected(EngineType.LOCAL_MEDIA_CODEC, "")
             } else {
                 RoutingDecision.Blocked(VybeError.MissingCodec(targetFormat.uppercase()))
             }
 
             EngineMode.PREFER_CLOUD -> if (cloudReady) {
-                RoutingDecision.Selected(
-                    EngineType.CLOUD_FFMPEG,
-                    "Cloud mode selected — routing to FastAPI FFmpeg worker.",
-                )
+                RoutingDecision.Selected(EngineType.CLOUD_FFMPEG, "")
             } else if (localSupports) {
-                RoutingDecision.Selected(
-                    EngineType.LOCAL_MEDIA_CODEC,
-                    "Cloud offline — falling back to on-device MediaCodec.",
-                )
+                RoutingDecision.Selected(EngineType.LOCAL_MEDIA_CODEC, "")
             } else {
                 RoutingDecision.Blocked(VybeError.MissingCodec(targetFormat.uppercase()))
             }
 
             EngineMode.AUTOMATIC -> if (localSupports) {
-                RoutingDecision.Selected(
-                    EngineType.LOCAL_MEDIA_CODEC,
-                    "Native codec available — converting locally on device for privacy and speed.",
-                )
+                RoutingDecision.Selected(EngineType.LOCAL_MEDIA_CODEC, "")
             } else if (cloudReady) {
-                RoutingDecision.Selected(
-                    EngineType.CLOUD_FFMPEG,
-                    "${targetFormat.uppercase()} requires FFmpeg — routing to Cloud FFmpeg engine.",
-                )
+                RoutingDecision.Selected(EngineType.CLOUD_FFMPEG, "")
             } else {
                 RoutingDecision.Blocked(VybeError.MissingCodec(targetFormat.uppercase()))
             }

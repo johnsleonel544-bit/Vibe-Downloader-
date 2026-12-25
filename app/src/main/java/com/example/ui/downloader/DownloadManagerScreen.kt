@@ -284,8 +284,6 @@ private fun DownloadJobCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = VybeTextSecondary,
                         )
-                        Text("•", color = VybeTextMuted, style = MaterialTheme.typography.labelSmall)
-                        EngineBadge(engine = engine)
                     }
                 }
             }

@@ -221,7 +221,7 @@ fun DiscoveryScreen(
                     DiscoveryTab.YOUTUBE -> SourceSearchContent(
                         sourceKey = "youtube",
                         title = "YouTube",
-                        subtitle = "Search videos, inspect playlists, and choose real available qualities via yt-dlp.",
+                        subtitle = "Search videos and playlists, then save in your preferred quality.",
                         searchInput = searchInput,
                         searchResultsState = searchResultsState,
                         diagnostics = diagnostics,
@@ -235,7 +235,7 @@ fun DiscoveryScreen(
                     DiscoveryTab.MUSIC -> SourceSearchContent(
                         sourceKey = "music",
                         title = "Music",
-                        subtitle = "Discover audio tracks and extract M4A, AAC, MP3, FLAC, WAV, or OPUS.",
+                        subtitle = "Find songs and save high-quality audio tracks.",
                         searchInput = searchInput,
                         searchResultsState = searchResultsState,
                         diagnostics = diagnostics,
@@ -390,17 +390,13 @@ private fun SearchLandingContent(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Real-time input recognition + engine status row
+                // Real-time input recognition row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     InputRecognitionPill(classification = classification)
-                    EngineQuickStatusPill(
-                        diagnostics = diagnostics,
-                        onClick = onOpenSettings,
-                    )
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -537,8 +533,8 @@ private fun SearchLandingContent(
             ) {
                 QuickToolCard(
                     icon = Icons.Rounded.Transform,
-                    title = "Convert Local",
-                    subtitle = "MediaCodec / FFmpeg",
+                    title = "Convert",
+                    subtitle = "Audio & video formats",
                     onClick = onOpenConverter,
                     modifier = Modifier
                         .weight(1f)
@@ -799,18 +795,14 @@ private fun VybeUniversalSearchBar(
 private fun InputRecognitionPill(classification: InputClassification) {
     val (icon, label, color) = when (classification) {
         is InputClassification.ValidUrl -> {
-            val tag = if (classification.isDirectMedia) {
-                "${classification.platform.displayName} • Local HTTP"
-            } else {
-                "${classification.platform.displayName}${if (classification.isPlaylist) " Playlist" else ""} • Cloud yt-dlp"
-            }
-            Triple(Icons.Rounded.Link, tag, if (classification.isDirectMedia) VybeSuccess else VybeInfo)
+            val tag = "${classification.platform.displayName}${if (classification.isPlaylist) " playlist" else ""} link detected"
+            Triple(Icons.Rounded.Link, tag, VybeSuccess)
         }
         is InputClassification.InvalidOrBlockedUrl -> {
-            Triple(Icons.Rounded.WarningAmber, "Blocked / invalid URL", VybeError)
+            Triple(Icons.Rounded.WarningAmber, "Invalid link", VybeError)
         }
         is InputClassification.SearchQuery -> {
-            Triple(Icons.Rounded.Search, "Auto-detect URL or search", VybeTextSecondary)
+            Triple(Icons.Rounded.Search, "Paste a link or type to search", VybeTextSecondary)
         }
     }
     Row(
@@ -1018,11 +1010,9 @@ private fun SourceSearchContent(
         } else if (!diagnostics.isOnline) {
             item {
                 VybeEmptyState(
-                    icon = Icons.Rounded.CloudOff,
-                    title = "Connect VYBE Cloud Engine",
-                    message = "Live $title discovery and yt-dlp extraction run on your configured FastAPI backend. No simulated or fake results are shown.",
-                    actionLabel = "Configure Server",
-                    onAction = onOpenSettings,
+                    icon = Icons.Rounded.Search,
+                    title = "Search $title",
+                    message = "Enter a song, video, or paste a link above to get started. If the service is waking up, wait a moment and try again.",
                 )
             }
         } else {
@@ -1030,7 +1020,7 @@ private fun SourceSearchContent(
                 VybeEmptyState(
                     icon = if (sourceKey == "music") Icons.Rounded.MusicNote else Icons.Rounded.Search,
                     title = "Search $title",
-                    message = "Enter a song, creator, or paste a direct URL above to inspect live formats.",
+                    message = "Enter a title, creator, or paste a link above.",
                 )
             }
         }
@@ -1046,17 +1036,17 @@ private fun MoreSourcesContent(
 ) {
     val sources = remember {
         listOf(
-            Triple(MediaPlatform.DIRECT_VIDEO, "Direct HTTP / HTTPS", "MP4, MKV, WEBM, MOV, MP3, M4A, WAV — local resumable downloads"),
-            Triple(MediaPlatform.YOUTUBE, "YouTube & Shorts", "Requires Cloud yt-dlp • video, audio, playlists & subtitles"),
-            Triple(MediaPlatform.TIKTOK, "TikTok", "Requires Cloud yt-dlp • public short-form video extraction"),
-            Triple(MediaPlatform.INSTAGRAM, "Instagram", "Requires Cloud yt-dlp • public reels & posts"),
-            Triple(MediaPlatform.FACEBOOK, "Facebook", "Requires Cloud yt-dlp • public videos & subtitles"),
-            Triple(MediaPlatform.X_TWITTER, "X (Twitter)", "Requires Cloud yt-dlp • public video posts"),
-            Triple(MediaPlatform.VIMEO, "Vimeo", "Requires Cloud yt-dlp • HD streams & captions"),
-            Triple(MediaPlatform.SOUNDCLOUD, "SoundCloud", "Requires Cloud yt-dlp • audio tracks & playlists"),
-            Triple(MediaPlatform.TWITCH, "Twitch", "Requires Cloud yt-dlp • clips & public VODs"),
-            Triple(MediaPlatform.REDDIT, "Reddit", "Requires Cloud yt-dlp • public video posts"),
-            Triple(MediaPlatform.BANDCAMP, "Bandcamp", "Requires Cloud yt-dlp • audio & album sets"),
+            Triple(MediaPlatform.DIRECT_VIDEO, "Direct Links", "MP4, MKV, WEBM, MOV, MP3, M4A, WAV"),
+            Triple(MediaPlatform.YOUTUBE, "YouTube & Shorts", "Videos, audio, playlists & subtitles"),
+            Triple(MediaPlatform.TIKTOK, "TikTok", "Short-form public videos"),
+            Triple(MediaPlatform.INSTAGRAM, "Instagram", "Public reels & posts"),
+            Triple(MediaPlatform.FACEBOOK, "Facebook", "Public videos & captions"),
+            Triple(MediaPlatform.X_TWITTER, "X (Twitter)", "Public video posts"),
+            Triple(MediaPlatform.VIMEO, "Vimeo", "HD streams & captions"),
+            Triple(MediaPlatform.SOUNDCLOUD, "SoundCloud", "Audio tracks & playlists"),
+            Triple(MediaPlatform.TWITCH, "Twitch", "Clips & public VODs"),
+            Triple(MediaPlatform.REDDIT, "Reddit", "Public video posts"),
+            Triple(MediaPlatform.BANDCAMP, "Bandcamp", "Audio & album sets"),
         )
     }
 
@@ -1067,12 +1057,12 @@ private fun MoreSourcesContent(
     ) {
         item {
             Text(
-                text = "Supported Sources",
+                text = "Supported Sites",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "VYBE routes direct links to the Local Engine and extractor platforms to your Cloud yt-dlp backend.",
+                text = "Tap any source to return to Search and paste a link.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VybeTextSecondary,
             )
@@ -1080,7 +1070,6 @@ private fun MoreSourcesContent(
         }
 
         items(sources, key = { it.first.name }) { (platform, name, desc) ->
-            val available = platform.supportsLocalDirect || diagnostics.isOnline
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1098,13 +1087,13 @@ private fun MoreSourcesContent(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (available) MaterialTheme.colorScheme.primaryContainer else VybeSurfaceElevated),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = platform.badgeCode,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (available) VybeAccent else VybeTextSecondary,
+                            color = VybeAccent,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1112,38 +1101,21 @@ private fun MoreSourcesContent(
                         Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                         Text(desc, style = MaterialTheme.typography.bodySmall, color = VybeTextSecondary)
                     }
-                    Text(
-                        text = if (platform.supportsLocalDirect) "LOCAL" else if (diagnostics.isOnline) "READY" else "CLOUD",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (available) VybeSuccess else VybeTextMuted,
-                    )
                 }
             }
         }
 
         item {
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, VybeBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                ) {
-                    Text("Backend Status", color = MaterialTheme.colorScheme.onBackground)
-                }
-                Button(
-                    onClick = onOpenConverter,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                ) {
-                    Text("Converter")
-                }
+            Button(
+                onClick = onOpenConverter,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
+                Text("Open Converter")
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -1171,12 +1143,12 @@ private fun SubtitlesDiscoveryContent(
     ) {
         item {
             Text(
-                text = "Subtitles Studio",
+                text = "Subtitles",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "Download direct .SRT, .VTT, or .ASS subtitle URLs, extract captions via Cloud yt-dlp, or import local subtitle files.",
+                text = "Save SRT, VTT, or ASS subtitle files from a link or add one from your device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VybeTextSecondary,
             )
@@ -1201,13 +1173,8 @@ private fun SubtitlesDiscoveryContent(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = VybeAccent)
-                        Text("Import Local Subtitle File", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                        Text("Import Subtitle File", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                     }
-                    Text(
-                        text = "Uses Android Storage Access Framework — zero broad storage permissions required.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VybeTextSecondary,
-                    )
                     Button(
                         onClick = { subPicker.launch(arrayOf("*/*")) },
                         shape = RoundedCornerShape(12.dp),
@@ -1218,36 +1185,6 @@ private fun SubtitlesDiscoveryContent(
                             .testTag("import_subtitle_button"),
                     ) {
                         Text("Browse SRT / VTT / ASS")
-                    }
-                }
-            }
-        }
-        if (!diagnostics.isOnline) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = VybeSurface,
-                    border = BorderStroke(1.dp, VybeBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Icons.Rounded.Explore, contentDescription = null, tint = VybeInfo)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Direct subtitle links work locally", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                            Text("Platform auto-captions require your FastAPI backend.", style = MaterialTheme.typography.bodySmall, color = VybeTextSecondary)
-                        }
-                        OutlinedButton(
-                            onClick = onOpenSettings,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, VybeBorder),
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text("Server", color = MaterialTheme.colorScheme.onBackground)
-                        }
                     }
                 }
             }

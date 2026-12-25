@@ -339,33 +339,16 @@ fun VybeErrorBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = VybeTextSecondary,
             )
-            if (onRetry != null || (error.canSwitchEngine && onConfigureBackend != null)) {
+            if (onRetry != null) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (error.canSwitchEngine && onConfigureBackend != null) {
-                        Button(
-                            onClick = onConfigureBackend,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = VybeAccent,
-                                contentColor = VybeOnAccent,
-                            ),
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Configure Server")
-                        }
-                    }
-                    if (onRetry != null) {
-                        OutlinedButton(
-                            onClick = onRetry,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, VybeBorder),
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text("Retry", color = MaterialTheme.colorScheme.onBackground)
-                        }
+                    OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, VybeBorder),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text("Retry", color = MaterialTheme.colorScheme.onBackground)
                     }
                 }
             }

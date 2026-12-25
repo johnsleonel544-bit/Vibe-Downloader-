@@ -7,80 +7,77 @@ sealed class VybeError(
     val canSwitchEngine: Boolean = false,
 ) {
     class UnsupportedSource(platform: String) : VybeError(
-        title = "Unsupported Source",
-        message = "$platform is not currently supported by the active engine.",
-        suggestion = "Check the URL or enable a VYBE Cloud backend with updated yt-dlp extractors.",
-        canSwitchEngine = true,
+        title = "Unsupported Link",
+        message = "$platform isn't supported right now.",
+        suggestion = "Check the link or try another source.",
     )
 
     class ExpiredUrl : VybeError(
         title = "Link Expired",
-        message = "This media URL is no longer valid or has expired.",
-        suggestion = "Copy a fresh link from the source and inspect it again.",
+        message = "This link is no longer valid.",
+        suggestion = "Copy a fresh link and try again.",
     )
 
     class NetworkUnavailable : VybeError(
-        title = "No Network Connection",
-        message = "Unable to reach the source without an active internet connection.",
-        suggestion = "Connect to Wi-Fi or mobile data and retry.",
+        title = "No Internet",
+        message = "Check your connection and try again.",
+        suggestion = "Connect to Wi-Fi or mobile data.",
     )
 
     class BackendOffline(reason: String? = null) : VybeError(
-        title = "Cloud Engine Offline",
-        message = reason ?: "No reachable VYBE FastAPI backend is configured.",
-        suggestion = "Configure your server URL in Settings → Processing, or paste a direct media URL (.mp4, .mp3, .m4a, .wav) to download locally.",
-        canSwitchEngine = true,
+        title = "Service Starting Up",
+        message = reason ?: "We couldn't reach the service right now.",
+        suggestion = "Please wait a few seconds and tap Retry.",
     )
 
     class ExtractionFailed(detail: String) : VybeError(
-        title = "Extraction Failed",
+        title = "Couldn't Load Media",
         message = detail,
-        suggestion = "The source may be private, region-locked, or DRM-protected. VYBE only accesses authorized public media.",
+        suggestion = "Make sure the link is public and valid.",
     )
 
     class MissingCodec(format: String) : VybeError(
-        title = "Codec Requires Cloud FFmpeg",
-        message = "Encoding to $format is not natively available in Android MediaMuxer on this device.",
-        suggestion = "Choose M4A (AAC), MP4, or WAV for local processing, or connect your Cloud FFmpeg backend.",
-        canSwitchEngine = true,
+        title = "Format Unavailable",
+        message = "$format conversion needs an active connection.",
+        suggestion = "Pick M4A, MP4, or WAV for offline conversion, or retry once connected.",
     )
 
     class StorageFull : VybeError(
-        title = "Insufficient Storage",
-        message = "Not enough free space to save the output file.",
-        suggestion = "Clear cache or free device storage in Settings → Storage.",
+        title = "Storage Full",
+        message = "Not enough free space to save this file.",
+        suggestion = "Clear temporary files in Settings.",
     )
 
     class PermissionDenied(detail: String) : VybeError(
-        title = "Permission Required",
+        title = "Permission Needed",
         message = detail,
-        suggestion = "Grant the requested permission or choose a file using the system picker.",
+        suggestion = "Allow access to continue.",
     )
 
     class InvalidMedia(detail: String) : VybeError(
-        title = "Invalid Media File",
+        title = "Invalid File",
         message = detail,
-        suggestion = "Ensure the source file is intact and not corrupted.",
+        suggestion = "Try selecting another media file.",
     )
 
     class Interrupted(detail: String) : VybeError(
-        title = "Transfer Interrupted",
+        title = "Download Interrupted",
         message = detail,
-        suggestion = "Tap Retry to resume or restart the transfer.",
+        suggestion = "Tap Retry to continue.",
     )
 }
 
 enum class EngineMode(val label: String, val description: String) {
-    AUTOMATIC("Automatic", "Uses local engine for direct links & native codecs; cloud engine for platform extractors & FFmpeg"),
-    PREFER_LOCAL("Prefer Local", "Processes directly on device whenever possible; never sends local files to cloud"),
-    PREFER_CLOUD("Prefer Cloud", "Routes supported extraction & conversion jobs through your configured FastAPI backend"),
+    AUTOMATIC("Automatic", "Uses the best option for each download and conversion"),
+    PREFER_LOCAL("Prefer Local", "Processes directly on device whenever possible"),
+    PREFER_CLOUD("Prefer Cloud", "Routes supported tasks through the cloud service"),
 }
 
 enum class EngineType(val label: String) {
-    LOCAL_DIRECT("Local HTTP"),
-    LOCAL_MEDIA_CODEC("Local MediaCodec"),
-    CLOUD_YTDLP("Cloud yt-dlp"),
-    CLOUD_FFMPEG("Cloud FFmpeg"),
+    LOCAL_DIRECT("Local"),
+    LOCAL_MEDIA_CODEC("Local"),
+    CLOUD_YTDLP("Cloud"),
+    CLOUD_FFMPEG("Cloud"),
 }
 
 enum class DownloadStatus {

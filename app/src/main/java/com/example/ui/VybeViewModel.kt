@@ -293,14 +293,21 @@ class VybeViewModel(
 
     // Settings updates
     fun setEngineMode(mode: EngineMode) = viewModelScope.launch { repository.preferences.setEngineMode(mode) }
+    fun verifyConfigPin(pin: String): Boolean {
+        return com.example.data.local.hashPin(pin) == settings.value.configPinHash
+    }
+    fun updateConfigPin(newPin: String) = viewModelScope.launch {
+        repository.preferences.setConfigPin(newPin)
+        showMessage("Passcode updated")
+    }
     fun saveBackendConfig(url: String, token: String) = viewModelScope.launch {
         repository.preferences.setBackendConfig(url, token)
         val diag = repository.refreshBackendDiagnostics()
-        showMessage(if (diag.isOnline) "Connected to VYBE Cloud backend" else diag.error ?: "Saved — backend offline")
+        showMessage(if (diag.isOnline) "Connected" else diag.error ?: "Saved — unable to connect")
     }
     fun refreshDiagnostics() = viewModelScope.launch {
         val diag = repository.refreshBackendDiagnostics()
-        showMessage(if (diag.isOnline) "Backend online" else diag.error ?: "Backend unreachable")
+        showMessage(if (diag.isOnline) "Connected" else diag.error ?: "Unable to connect")
     }
     fun setDefaultAudioFormat(ext: String) = viewModelScope.launch { repository.preferences.setDefaultAudioFormat(ext) }
     fun setDefaultVideoFormat(ext: String) = viewModelScope.launch { repository.preferences.setDefaultVideoFormat(ext) }

@@ -53,9 +53,9 @@ class BackendClient {
     val diagnostics: StateFlow<BackendDiagnostics> = _diagnostics.asStateFlow()
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { chain ->
             val token = currentToken
             val req = if (token.isNotBlank()) {

@@ -410,6 +410,8 @@ fun VybeApp(
                     diagnostics = diagnostics,
                     localCodecSummary = viewModel.repository.localEngine.capabilities.codecSummary,
                     storageStats = storageStats,
+                    onVerifyPin = viewModel::verifyConfigPin,
+                    onUpdatePin = viewModel::updateConfigPin,
                     onEngineModeChange = viewModel::setEngineMode,
                     onSaveBackend = viewModel::saveBackendConfig,
                     onRefreshDiagnostics = viewModel::refreshDiagnostics,

@@ -92,9 +92,14 @@ class VybeRepository(
 
     init {
         scope.launch {
+            var checkedOnce = false
             preferences.settingsFlow.collect { settings ->
                 backendClient.configure(settings.backendBaseUrl, settings.backendApiToken)
                 concurrencySemaphore = Semaphore(settings.maxConcurrentDownloads.coerceIn(1, 5))
+                if (!checkedOnce && backendClient.isConfiguredAndValid()) {
+                    checkedOnce = true
+                    backendClient.checkHealth()
+                }
             }
         }
         // Recover interrupted downloads on startup by pausing them cleanly so user can resume
@@ -216,13 +221,40 @@ class VybeRepository(
                         )
                         InspectResult.Success(inspected, decision.explanation)
                     } catch (e: Exception) {
-                        InspectResult.Failure(
-                            VybeError.ExtractionFailed(e.message ?: "Cloud extraction failed."),
-                        )
+                        InspectResult.Failure(mapInspectError(e))
                     }
                 }
             }
         }
+    }
+
+    private fun mapInspectError(e: Exception): VybeError {
+        if (e is retrofit2.HttpException) {
+            val code = e.code()
+            val rawBody = runCatching { e.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+            val detail = Regex(""""detail"\s*:\s*"([^"]+)"""").find(rawBody)?.groupValues?.getOrNull(1)
+                ?.replace("\\n", " ")
+                ?: e.message()
+
+            return when (code) {
+                401, 403 -> VybeError.PermissionDenied("Access denied — check the API token in Settings.")
+                429 -> VybeError.BackendOffline("Too many requests. Please wait a minute and retry.")
+                502, 503, 504 -> VybeError.BackendOffline("Service is waking up. Please wait a few seconds and retry.")
+                else -> {
+                    val low = detail.lowercase(Locale.ROOT)
+                    when {
+                        low.contains("not a bot") || low.contains("sign in to confirm") ->
+                            VybeError.BackendOffline(
+                                "YouTube temporarily blocked this cloud server. Retry shortly or add server cookies/proxy.",
+                            )
+                        low.contains("private") || low.contains("removed") || low.contains("unavailable") ->
+                            VybeError.ExtractionFailed("This video appears to be private, removed, or unavailable.")
+                        else -> VybeError.ExtractionFailed(detail.take(180).ifBlank { "Unable to load this link." })
+                    }
+                }
+            }
+        }
+        return VybeError.BackendOffline("Couldn't reach the service. Wait a moment and retry.")
     }
 
     suspend fun searchSource(query: String, source: String): SearchOutcome {
@@ -238,9 +270,12 @@ class VybeRepository(
         if (!backendClient.isConfiguredAndValid()) {
             return SearchOutcome.Failure(
                 VybeError.BackendOffline(
-                    "Search for $source uses the VYBE FastAPI backend (yt-dlp). Configure your server URL in Settings, or paste a direct media URL to download locally.",
+                    "Search is temporarily unavailable. You can still paste a direct video or audio link.",
                 ),
             )
+        }
+        if (!backendClient.isOnline()) {
+            backendClient.checkHealth()
         }
         val service = backendClient.getService() ?: return SearchOutcome.Failure(VybeError.BackendOffline())
         return try {
@@ -259,9 +294,9 @@ class VybeRepository(
                     isPlaylist = dto.isPlaylist,
                 )
             }
-            SearchOutcome.Success(items, "Fetched live results from Cloud yt-dlp backend")
+            SearchOutcome.Success(items, "")
         } catch (e: Exception) {
-            SearchOutcome.Failure(VybeError.BackendOffline(e.message ?: "Search request failed."))
+            SearchOutcome.Failure(VybeError.BackendOffline("Service is waking up. Please try again in a moment."))
         }
     }
 
@@ -440,7 +475,7 @@ class VybeRepository(
             throw IllegalStateException(jobState.errorMessage ?: "Cloud download ended with status: ${jobState.status}")
         }
 
-        val artifactUrl = backendClient.resolveArtifactUrl(jobState.artifactUrl!!)
+        val artifactUrl = backendClient.resolveArtifactUrl(jobState.artifactUrl)
         val result = localEngine.downloadDirect(
             url = artifactUrl,
             targetDir = targetDir,
@@ -627,7 +662,7 @@ class VybeRepository(
                             throw IllegalStateException(state.errorMessage ?: "Cloud conversion failed.")
                         }
                         val dl = localEngine.downloadDirect(
-                            url = backendClient.resolveArtifactUrl(state.artifactUrl!!),
+                            url = backendClient.resolveArtifactUrl(state.artifactUrl),
                             targetDir = localEngine.getConvertedDir(),
                             filename = entity.outputName,
                             authToken = settings.backendApiToken.takeIf { it.isNotBlank() },

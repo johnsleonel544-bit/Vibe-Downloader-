@@ -111,7 +111,6 @@ fun MediaDetailsScreen(
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
             )
-            EngineBadge(engine = media.engineUsed)
             Spacer(Modifier.width(12.dp))
         }
 
@@ -153,13 +152,6 @@ fun MediaDetailsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = VybeTextSecondary,
                     )
-                    if (engineNote.isNotBlank()) {
-                        Text(
-                            text = engineNote,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VybeAccent,
-                        )
-                    }
                     if (media.description.isNotBlank()) {
                         Text(
                             text = media.description,

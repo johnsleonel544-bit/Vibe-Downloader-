@@ -19,12 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.EngineMode
@@ -68,6 +74,8 @@ fun SettingsScreen(
     diagnostics: BackendDiagnostics,
     localCodecSummary: String,
     storageStats: Triple<Long, Long, Long>,
+    onVerifyPin: (String) -> Boolean,
+    onUpdatePin: (String) -> Unit,
     onEngineModeChange: (EngineMode) -> Unit,
     onSaveBackend: (String, String) -> Unit,
     onRefreshDiagnostics: () -> Unit,
@@ -82,12 +90,22 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isConfigUnlocked by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    var showChangePinDialog by remember { mutableStateOf(false) }
+    var newPinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var changePinError by remember { mutableStateOf<String?>(null) }
+
     var serverUrl by remember { mutableStateOf(settings.backendBaseUrl) }
     var serverToken by remember { mutableStateOf(settings.backendApiToken) }
 
     LaunchedEffect(settings.backendBaseUrl, settings.backendApiToken) {
-        if (serverUrl.isEmpty()) serverUrl = settings.backendBaseUrl
-        if (serverToken.isEmpty()) serverToken = settings.backendApiToken
+        serverUrl = settings.backendBaseUrl
+        serverToken = settings.backendApiToken
     }
 
     val (usedByApp, cacheBytes, freeBytes) = storageStats
@@ -110,108 +128,10 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // PROCESSING & HYBRID ENGINE
-            item {
-                SettingsSection("Processing & Hybrid Engine") {
-                    EngineMode.entries.forEach { mode ->
-                        val selected = settings.engineMode == mode
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEngineModeChange(mode) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else VybeSurfaceElevated,
-                            border = BorderStroke(1.dp, if (selected) VybeAccent else VybeBorder),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(mode.label, style = MaterialTheme.typography.titleSmall, color = if (selected) VybeAccent else MaterialTheme.colorScheme.onBackground)
-                                Text(mode.description, style = MaterialTheme.typography.bodySmall, color = VybeTextSecondary)
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    // Backend diagnostics status
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = VybeSurfaceElevated,
-                        border = BorderStroke(1.dp, VybeBorder),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(
-                                    imageVector = if (diagnostics.isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                                    contentDescription = null,
-                                    tint = if (diagnostics.isOnline) VybeSuccess else VybeError,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = if (diagnostics.isOnline) "Cloud Backend Connected" else "Cloud Backend Offline",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (diagnostics.isOnline) VybeSuccess else MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
-                            Text("Local Engine: $localCodecSummary", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
-                            Text("Cloud yt-dlp: ${diagnostics.ytdlpVersion ?: "Not connected"}", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
-                            Text("Cloud FFmpeg: ${diagnostics.ffmpegVersion ?: "Not connected"}", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
-                            diagnostics.error?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = VybeError)
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("FastAPI Server URL (HTTPS)") },
-                        placeholder = { Text("https://api.yourserver.com") },
-                        singleLine = true,
-                        colors = fieldColors(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_server_url_input"),
-                    )
-                    OutlinedTextField(
-                        value = serverToken,
-                        onValueChange = { serverToken = it },
-                        label = { Text("Bearer API Token (optional)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        colors = fieldColors(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onSaveBackend(serverUrl, serverToken) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("save_backend_button"),
-                        ) {
-                            Text("Save & Connect", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = onRefreshDiagnostics,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, VybeBorder),
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Ping backend", tint = VybeAccent)
-                        }
-                    }
-                }
-            }
-
             // DOWNLOADS
             item {
-                SettingsSection("Download") {
-                    Text("Default Location: ${settings.downloadLocationLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+                SettingsSection("Downloads") {
+                    Text("Save Location: ${settings.downloadLocationLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
                     OptionChipRow(
                         label = "Default Audio Format",
                         options = listOf("m4a", "mp3", "wav", "flac", "opus"),
@@ -225,21 +145,21 @@ fun SettingsScreen(
                         onSelect = onDefaultVideoChange,
                     )
                     OptionChipRow(
-                        label = "Max Concurrent Downloads",
+                        label = "Simultaneous Downloads",
                         options = listOf("1", "2", "3", "4"),
                         selected = settings.maxConcurrentDownloads.toString(),
                         onSelect = { it.toIntOrNull()?.let(onMaxConcurrentChange) },
                     )
-                    ToggleSettingRow("Wi-Fi-only downloads", "Pause queued transfers on cellular data", settings.wifiOnlyDownloads, onWifiOnlyChange)
-                    ToggleSettingRow("Download notifications", "Show ongoing foreground service progress", settings.downloadNotifications, onNotificationsChange)
+                    ToggleSettingRow("Wi-Fi only", "Pause downloads on mobile data", settings.wifiOnlyDownloads, onWifiOnlyChange)
+                    ToggleSettingRow("Notifications", "Show download progress in status bar", settings.downloadNotifications, onNotificationsChange)
                 }
             }
 
             // CLIPBOARD
             item {
-                SettingsSection("Clipboard Intelligence") {
-                    ToggleSettingRow("Detect media links on open", "Foreground-only privacy-safe clipboard checks", settings.clipboardDetectionEnabled, onClipboardEnabledChange)
-                    ToggleSettingRow("Ignore dismissed duplicates", "Do not re-prompt for the same URL", settings.clipboardIgnoreDuplicates, onClipboardDedupChange)
+                SettingsSection("Clipboard") {
+                    ToggleSettingRow("Detect copied links", "Suggest downloading links when you open the app", settings.clipboardDetectionEnabled, onClipboardEnabledChange)
+                    ToggleSettingRow("Skip dismissed links", "Don't ask again for the same link", settings.clipboardIgnoreDuplicates, onClipboardDedupChange)
                 }
             }
 
@@ -247,7 +167,7 @@ fun SettingsScreen(
             item {
                 SettingsSection("Player") {
                     OptionChipRow(
-                        label = "Default Playback Speed",
+                        label = "Default Speed",
                         options = listOf("0.75", "1.0", "1.25", "1.5", "2.0"),
                         selected = settings.defaultPlaybackSpeed.toString(),
                         onSelect = { it.toFloatOrNull()?.let(onPlaybackSpeedChange) },
@@ -259,15 +179,15 @@ fun SettingsScreen(
             item {
                 SettingsSection("Storage") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("VYBE Media Used", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
+                        Text("Downloads & Media", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
                         Text(FormatUtils.formatBytes(usedByApp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Temporary Cache", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
+                        Text("Temporary Files", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
                         Text(FormatUtils.formatBytes(cacheBytes), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Device Free Space", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
+                        Text("Free Space", style = MaterialTheme.typography.bodyMedium, color = VybeTextSecondary)
                         Text(FormatUtils.formatBytes(freeBytes), style = MaterialTheme.typography.titleSmall, color = VybeSuccess)
                     }
                     OutlinedButton(
@@ -281,20 +201,167 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = VybeAccent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Clear Cache", color = MaterialTheme.colorScheme.onBackground)
+                        Text("Clear Temporary Files", color = MaterialTheme.colorScheme.onBackground)
                     }
                 }
             }
 
-            // GENERAL & PRIVACY
+            // LOCKED ADMIN / CLOUD CONFIGURATION GATE
             item {
-                SettingsSection("About & Security") {
+                if (!isConfigUnlocked) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                pinInput = ""
+                                pinError = null
+                                showPinDialog = true
+                            }
+                            .testTag("unlock_cloud_config_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = VybeSurface,
+                        border = BorderStroke(1.dp, VybeBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = VybeTextSecondary)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Advanced Configuration", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                                Text("Locked • Enter passcode to view or edit", style = MaterialTheme.typography.bodySmall, color = VybeTextSecondary)
+                            }
+                            Text("Unlock", style = MaterialTheme.typography.labelLarge, color = VybeAccent)
+                        }
+                    }
+                } else {
+                    SettingsSection("Cloud Engine Config (Unlocked)") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = VybeSuccess, modifier = Modifier.size(18.dp))
+                                Text("Unlocked", style = MaterialTheme.typography.labelMedium, color = VybeSuccess)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    newPinInput = ""
+                                    confirmPinInput = ""
+                                    changePinError = null
+                                    showChangePinDialog = true
+                                }) {
+                                    Text("Change Code", color = VybeAccent)
+                                }
+                                TextButton(onClick = { isConfigUnlocked = false }) {
+                                    Text("Lock", color = VybeTextSecondary)
+                                }
+                            }
+                        }
+
+                        EngineMode.entries.forEach { mode ->
+                            val selected = settings.engineMode == mode
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onEngineModeChange(mode) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else VybeSurfaceElevated,
+                                border = BorderStroke(1.dp, if (selected) VybeAccent else VybeBorder),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(mode.label, style = MaterialTheme.typography.titleSmall, color = if (selected) VybeAccent else MaterialTheme.colorScheme.onBackground)
+                                    Text(mode.description, style = MaterialTheme.typography.bodySmall, color = VybeTextSecondary)
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = VybeSurfaceElevated,
+                            border = BorderStroke(1.dp, VybeBorder),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(
+                                        imageVector = if (diagnostics.isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                                        contentDescription = null,
+                                        tint = if (diagnostics.isOnline) VybeSuccess else VybeError,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = if (diagnostics.isOnline) "Connected" else "Offline / Waking Up",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (diagnostics.isOnline) VybeSuccess else MaterialTheme.colorScheme.onBackground,
+                                    )
+                                }
+                                Text("Local: $localCodecSummary", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
+                                Text("yt-dlp: ${diagnostics.ytdlpVersion ?: "—"}", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
+                                Text("FFmpeg: ${diagnostics.ffmpegVersion ?: "—"}", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
+                                diagnostics.error?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = VybeError)
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("Server URL") },
+                            singleLine = true,
+                            colors = fieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_server_url_input"),
+                        )
+                        OutlinedTextField(
+                            value = serverToken,
+                            onValueChange = { serverToken = it },
+                            label = { Text("API Token") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            colors = fieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onSaveBackend(serverUrl, serverToken) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("save_backend_button"),
+                            ) {
+                                Text("Save & Connect", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onRefreshDiagnostics,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, VybeBorder),
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Test connection", tint = VybeAccent)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ABOUT
+            item {
+                SettingsSection("About") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Bolt, contentDescription = null, tint = VybeAccent, modifier = Modifier.size(18.dp))
                         Text("VYBE Downloader • Version 1.0.0", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
                     }
                     Text(
-                        text = "HTTPS enforced for remote backends, client & server SSRF blocking, zero broad storage permissions, and foreground-only clipboard detection. Only process media you are authorized to access.",
+                        text = "Simple media downloads, conversion, and playback. Only download content you have permission to save.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VybeTextSecondary,
                     )
@@ -303,6 +370,131 @@ fun SettingsScreen(
 
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    // Passcode Unlock Dialog
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Enter Passcode") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter the access code to view or edit cloud configuration.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VybeTextSecondary,
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = {
+                            pinInput = it
+                            pinError = null
+                        },
+                        label = { Text("Passcode") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        isError = pinError != null,
+                        colors = fieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_config_pin_input"),
+                    )
+                    pinError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = VybeError)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (onVerifyPin(pinInput)) {
+                            isConfigUnlocked = true
+                            showPinDialog = false
+                            pinInput = ""
+                            pinError = null
+                        } else {
+                            pinError = "Incorrect passcode"
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
+                    modifier = Modifier.testTag("cloud_config_unlock_button"),
+                ) {
+                    Text("Unlock")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) {
+                    Text("Cancel", color = VybeTextSecondary)
+                }
+            },
+        )
+    }
+
+    // Change Passcode Dialog
+    if (showChangePinDialog) {
+        AlertDialog(
+            onDismissRequest = { showChangePinDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Change Passcode") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newPinInput,
+                        onValueChange = {
+                            newPinInput = it
+                            changePinError = null
+                        },
+                        label = { Text("New passcode (4+ digits)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = fieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPinInput,
+                        onValueChange = {
+                            confirmPinInput = it
+                            changePinError = null
+                        },
+                        label = { Text("Confirm passcode") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        isError = changePinError != null,
+                        colors = fieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    changePinError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = VybeError)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when {
+                            newPinInput.length < 4 -> changePinError = "Use at least 4 characters"
+                            newPinInput != confirmPinInput -> changePinError = "Passcodes do not match"
+                            else -> {
+                                onUpdatePin(newPinInput)
+                                showChangePinDialog = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = VybeAccent, contentColor = VybeOnAccent),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePinDialog = false }) {
+                    Text("Cancel", color = VybeTextSecondary)
+                }
+            },
+        )
     }
 }
 

@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import os
 import shutil
 import subprocess
 import uuid
@@ -6,6 +8,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yt_dlp
+
+_COOKIES_TEMP_PATH = Path("/tmp/vybe_yt_cookies.txt")
 
 
 def get_ytdlp_version() -> str:
@@ -22,48 +26,131 @@ def get_ffmpeg_version() -> str | None:
         return None
 
 
-def inspect_url_sync(url: str) -> dict[str, Any]:
-    opts = {
+def _resolve_cookiefile() -> str | None:
+    # Optional server-side cookies via Render/Cloud Run env var (never bundled in APK)
+    file_path = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    if file_path and Path(file_path).is_file():
+        return file_path
+
+    b64 = os.getenv("YTDLP_COOKIES_B64", "").strip()
+    if b64:
+        try:
+            decoded = base64.b64decode(b64)
+            _COOKIES_TEMP_PATH.write_bytes(decoded)
+            return str(_COOKIES_TEMP_PATH)
+        except Exception:
+            pass
+    return None
+
+
+def _base_ydl_opts(player_clients: list[str] | None = None) -> dict[str, Any]:
+    opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
-        "skip_download": True,
-        "extract_flat": False,
-        "socket_timeout": 20,
+        "socket_timeout": 25,
+        "retries": 2,
+        "extractor_retries": 2,
+        "geo_bypass": True,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
-        if not info:
-            raise RuntimeError("No metadata extracted.")
+    if player_clients:
+        opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
 
-    formats: list[dict[str, Any]] = []
-    for fmt in info.get("formats") or []:
-        fid = str(fmt.get("format_id", ""))
-        ext = str(fmt.get("ext", "mp4"))
-        vcodec = fmt.get("vcodec")
-        acodec = fmt.get("acodec")
-        if vcodec == "none" and acodec == "none":
-            continue
-        is_audio = vcodec == "none"
-        height = fmt.get("height")
-        label = (
-            f"Audio {int(fmt['abr'])}kbps ({ext.upper()})"
-            if is_audio and fmt.get("abr")
-            else f"{height}p ({ext.upper()})"
-            if height
-            else f"{fid} ({ext.upper()})"
-        )
-        formats.append({
-            "format_id": fid,
-            "label": label,
-            "ext": ext,
-            "kind": "audio" if is_audio else "video",
-            "resolution": f"{fmt.get('width')}x{height}" if height else None,
-            "vcodec": None if vcodec == "none" else vcodec,
-            "acodec": None if acodec == "none" else acodec,
-            "abr_kbps": int(fmt["abr"]) if fmt.get("abr") else None,
-            "filesize_bytes": fmt.get("filesize") or fmt.get("filesize_approx"),
-            "direct_url": None,
-        })
+    cookiefile = _resolve_cookiefile()
+    if cookiefile:
+        opts["cookiefile"] = cookiefile
+
+    proxy = os.getenv("YTDLP_PROXY", "").strip()
+    if proxy:
+        opts["proxy"] = proxy
+
+    return opts
+
+
+def _is_youtube_url(url: str) -> bool:
+    low = url.lower()
+    return "youtube.com" in low or "youtu.be" in low
+
+
+def inspect_url_sync(url: str) -> dict[str, Any]:
+    client_attempts: list[list[str] | None] = (
+        [None, ["mweb", "tv", "web_safari"], ["android", "ios"]]
+        if _is_youtube_url(url)
+        else [None]
+    )
+
+    last_error: Exception | None = None
+    info: dict[str, Any] | None = None
+
+    for clients in client_attempts:
+        opts = _base_ydl_opts(player_clients=clients)
+        opts.update({"skip_download": True, "extract_flat": False})
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                extracted = ydl.extract_info(url, download=False)
+                if extracted:
+                    info = extracted
+                    break
+        except Exception as exc:
+            last_error = exc
+            msg = str(exc).lower()
+            # If the video itself is private/deleted/unavailable, don't waste retries
+            if any(k in msg for k in ("private video", "video unavailable", "has been removed", "copyright")):
+                break
+
+    if not info:
+        raise RuntimeError(str(last_error) if last_error else "No metadata extracted.")
+
+    # Handle playlists cleanly (use first entries metadata if full formats aren't present)
+    is_playlist = info.get("_type") == "playlist"
+    if is_playlist and not info.get("formats"):
+        entries = [e for e in (info.get("entries") or []) if e]
+        if entries:
+            first = entries[0]
+            formats = [{
+                "format_id": "best",
+                "label": f"Playlist Best ({len(entries)} items)",
+                "ext": "mp4",
+                "kind": "video",
+            }]
+        else:
+            formats = []
+    else:
+        formats = []
+        for fmt in info.get("formats") or []:
+            fid = str(fmt.get("format_id", ""))
+            ext = str(fmt.get("ext", "mp4"))
+            vcodec = fmt.get("vcodec")
+            acodec = fmt.get("acodec")
+            if vcodec == "none" and acodec == "none":
+                continue
+            is_audio = vcodec == "none"
+            height = fmt.get("height")
+            label = (
+                f"Audio {int(fmt['abr'])}kbps ({ext.upper()})"
+                if is_audio and fmt.get("abr")
+                else f"{height}p ({ext.upper()})"
+                if height
+                else f"{fid} ({ext.upper()})"
+            )
+            formats.append({
+                "format_id": fid,
+                "label": label,
+                "ext": ext,
+                "kind": "audio" if is_audio else "video",
+                "resolution": f"{fmt.get('width')}x{height}" if height else None,
+                "vcodec": None if vcodec == "none" else vcodec,
+                "acodec": None if acodec == "none" else acodec,
+                "abr_kbps": int(fmt["abr"]) if fmt.get("abr") else None,
+                "filesize_bytes": fmt.get("filesize") or fmt.get("filesize_approx"),
+                "direct_url": None,
+            })
 
     subtitles: list[dict[str, Any]] = []
     for lang, sub_list in (info.get("subtitles") or {}).items():
@@ -87,7 +174,7 @@ def inspect_url_sync(url: str) -> dict[str, Any]:
         "duration_sec": int(info.get("duration") or 0),
         "thumbnail_url": info.get("thumbnail"),
         "description": str(info.get("description") or "")[:600],
-        "is_playlist": info.get("_type") == "playlist",
+        "is_playlist": is_playlist,
         "formats": formats[:30],
         "subtitles": subtitles[:20],
     }
@@ -95,12 +182,8 @@ def inspect_url_sync(url: str) -> dict[str, Any]:
 
 def search_sync(query: str, source: str, limit: int = 15) -> list[dict[str, Any]]:
     prefix = "ytsearch" if source in ("youtube", "music") else "scsearch" if source == "soundcloud" else "ytsearch"
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "extract_flat": True,
-        "skip_download": True,
-    }
+    opts = _base_ydl_opts()
+    opts.update({"extract_flat": True, "skip_download": True})
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"{prefix}{min(limit, 25)}:{query}", download=False)
     entries = (info or {}).get("entries") or []
@@ -150,24 +233,34 @@ async def run_download_async(
                 "progress": max(0.0, min(1.0, pct)),
             })
 
-    ydl_opts: dict[str, Any] = {
-        "format": format_id if format_id and format_id != "best" else ("bestaudio/best" if extract_audio else "bestvideo+bestaudio/best"),
-        "outtmpl": template,
-        "noplaylist": True,
-        "quiet": True,
-        "progress_hooks": [hook],
-    }
-    if extract_audio:
-        ydl_opts["postprocessors"] = [
-            {"key": "FFmpegExtractAudio", "preferredcodec": ext or "mp3", "preferredquality": "192"}
-        ]
+    client_attempts: list[list[str] | None] = (
+        [None, ["mweb", "tv", "web_safari"], ["android", "ios"]]
+        if _is_youtube_url(url)
+        else [None]
+    )
 
     def _exec() -> Path:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
-        files = [f for f in target_dir.iterdir() if f.is_file() and not f.name.endswith(".part")]
-        if not files:
-            raise RuntimeError("No output file produced by yt-dlp.")
-        return max(files, key=lambda p: p.stat().st_size)
+        last_err: Exception | None = None
+        for clients in client_attempts:
+            ydl_opts = _base_ydl_opts(player_clients=clients)
+            ydl_opts.update({
+                "format": format_id if format_id and format_id != "best" else ("bestaudio/best" if extract_audio else "bestvideo+bestaudio/best"),
+                "outtmpl": template,
+                "noplaylist": True,
+                "progress_hooks": [hook],
+            })
+            if extract_audio:
+                ydl_opts["postprocessors"] = [
+                    {"key": "FFmpegExtractAudio", "preferredcodec": ext or "mp3", "preferredquality": "192"}
+                ]
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    ydl.download([url])
+                files = [f for f in target_dir.iterdir() if f.is_file() and not f.name.endswith(".part")]
+                if files:
+                    return max(files, key=lambda p: p.stat().st_size)
+            except Exception as exc:
+                last_err = exc
+        raise RuntimeError(str(last_err) if last_err else "No output file produced by yt-dlp.")
 
     return await loop.run_in_executor(None, _exec)

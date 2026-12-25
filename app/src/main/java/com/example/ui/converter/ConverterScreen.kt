@@ -145,8 +145,8 @@ fun ConverterScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Converter Studio", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                Text("Real MediaCodec / MediaMuxer & Cloud FFmpeg", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
+                Text("Converter", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text("Convert audio & video files", style = MaterialTheme.typography.labelSmall, color = VybeTextSecondary)
             }
         }
 
@@ -192,7 +192,7 @@ fun ConverterScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (selectedUri != null) "Tap to change source file" else "Uses Android SAF picker — zero storage permissions",
+                                text = if (selectedUri != null) "Tap to change file" else "Select a file from your device",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VybeTextSecondary,
                             )
@@ -251,7 +251,7 @@ fun ConverterScreen(
                                 modifier = Modifier.clickable { targetFormat = ext },
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
@@ -260,11 +260,6 @@ fun ConverterScreen(
                                         color = if (selected) VybeAccent else MaterialTheme.colorScheme.onBackground,
                                         fontWeight = FontWeight.Bold,
                                     )
-                                    Text(
-                                        text = if (native) "LOCAL" else "FFMPEG",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (native) VybeSuccess else VybeInfo,
-                                    )
                                 }
                             }
                         }
@@ -272,60 +267,25 @@ fun ConverterScreen(
                 }
             }
 
-            // Engine routing explanation card
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = VybeSurface,
-                    border = BorderStroke(1.dp, VybeBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // Friendly notice only when selected format requires an active connection
+            if (!isLocalSupported && !diagnostics.isOnline) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = VybeSurface,
+                        border = BorderStroke(1.dp, VybeBorder),
                     ) {
-                        Icon(
-                            imageVector = when {
-                                isLocalSupported -> Icons.Rounded.Bolt
-                                diagnostics.isOnline -> Icons.Rounded.CloudDone
-                                else -> Icons.Rounded.CloudOff
-                            },
-                            contentDescription = null,
-                            tint = when {
-                                isLocalSupported -> VybeSuccess
-                                diagnostics.isOnline -> VybeInfo
-                                else -> VybeError
-                            },
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = VybeError)
                             Text(
-                                text = when {
-                                    isLocalSupported -> "Selected Engine: Local MediaCodec / MediaMuxer"
-                                    diagnostics.isOnline -> "Selected Engine: Cloud FFmpeg"
-                                    else -> "Requires Cloud FFmpeg Backend"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Text(
-                                text = when {
-                                    isLocalSupported -> "Lossless container muxing & PCM WAV decoding run privately on device. Files are genuinely transcoded/muxed, never renamed."
-                                    diagnostics.isOnline -> "Connected server supports ${targetFormat.uppercase()} encoding via FFmpeg."
-                                    else -> "Connect a FastAPI backend in Settings, or switch to M4A, WAV, MP4, or MOV for local processing."
-                                },
+                                text = "${targetFormat.uppercase()} requires an active connection. Pick M4A, MP4, or WAV to convert offline.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VybeTextSecondary,
-                            )
-                        }
-                        if (!isLocalSupported && !diagnostics.isOnline) {
-                            Text(
-                                text = "Setup",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = VybeAccent,
-                                modifier = Modifier
-                                    .clickable(onClick = onOpenSettings)
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
                             )
                         }
                     }
@@ -502,7 +462,6 @@ private fun ConversionJobCard(
                     Text(job.outputName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${job.inputFormat.uppercase()} → ${job.outputFormat.uppercase()} • ${job.status}", style = MaterialTheme.typography.labelSmall, color = color)
                 }
-                EngineBadge(engine = engine)
                 if (job.status == "CONVERTING") {
                     IconButton(onClick = onCancel) {
                         Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = VybeError)
